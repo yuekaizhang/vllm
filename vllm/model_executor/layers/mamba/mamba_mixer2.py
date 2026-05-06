@@ -834,6 +834,18 @@ class MambaMixer2(MambaBase, PluggableLayer):
                 assert state_indices_tensor_p is not None
                 ssm_state[state_indices_tensor_p] = varlen_states
 
+        if has_prefill and has_decode:
+            # Workaround for an async CUDA fault observed on H100 with
+            # NemotronH_Nano_VL_V2 + vLLM 0.20. The error surfaces later at
+            # gpu_model_runner.py:_to_list():
+            #   self.transfer_event.synchronize()
+            #   torch.AcceleratorError: CUDA error: an illegal instruction
+            #   was encountered
+            # A local fence here keeps the prefill SSM-state writeback ->
+            # decode state-read handoff ordered without enabling global
+            # CUDA_LAUNCH_BLOCKING=1.
+            torch.cuda.synchronize()
+
         # Process decode requests
         if has_decode:
             assert state_indices_tensor_d is not None

@@ -6985,6 +6985,13 @@ class GPUModelRunner(
         pinned = self.sampled_token_ids_pinned_cpu[: sampled_token_ids.shape[0]]
         pinned.copy_(sampled_token_ids, non_blocking=True)
         self.transfer_event.record()
+        # This line is where an async CUDA fault surfaced in NemotronH_Nano_VL_V2
+        # rollout on H100:
+        #   torch.AcceleratorError: CUDA error: an illegal instruction was encountered
+        # The failing kernel is upstream of this copy/event sync; in our repro,
+        # adding a local fence at the Mamba2 prefill SSM-state writeback ->
+        # decode state-read handoff avoids surfacing the error here without
+        # using global CUDA_LAUNCH_BLOCKING=1.
         self.transfer_event.synchronize()
         return pinned.tolist()
 
